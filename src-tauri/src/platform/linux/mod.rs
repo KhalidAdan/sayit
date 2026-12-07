@@ -77,11 +77,12 @@ impl Platform for LinuxBackend {
         root.join("dev.khalid.sayit")
     }
 
-    /// Whisper only, for now: Nano needs its own CUDA build in
-    /// engine-linux.yml and a signed download in assets.rs before setup can
-    /// offer it here.
+    /// Nano first, as on Windows: its CUDA companion comes from
+    /// engine-linux.yml through a signed manifest (assets.rs). Whisper small
+    /// runs until Nano's program and model are both in place, and on
+    /// machines that can't run Nano at all.
     fn engines() -> &'static [Engine] {
-        &[Engine::Whisper]
+        &[Engine::Nano, Engine::Whisper]
     }
 
     fn sidecar_exe_name(engine: Engine) -> &'static str {
@@ -93,7 +94,13 @@ impl Platform for LinuxBackend {
 
     fn sidecar_candidates(engine: Engine) -> &'static [&'static str] {
         match engine {
-            Engine::Nano => &[],
+            // sayit's companion archive unpacked as-is, or any crispasr
+            // build dropped into sidecar/crispasr/. (Never a bare
+            // "sidecar/crispasr": that names the folder, which exists too.)
+            Engine::Nano => &[
+                "sidecar/crispasr-cuda/crispasr",
+                "sidecar/crispasr/crispasr",
+            ],
             Engine::Whisper => &[
                 "sidecar/whisper-server",
                 "sidecar/whisper-cuda/whisper-server",
@@ -184,6 +191,10 @@ impl Platform for LinuxBackend {
             *app.state::<SetupState>().error.lock().unwrap() = Some(e.clone());
             self.set_tray_status("engine failed — Diagnostics…");
         }
+        // Setup finished before Nano came to Linux never runs again, so a
+        // missing Nano is fetched here, in the background, while the engine
+        // just started keeps answering the key.
+        assets::fetch_nano_in_background(app);
     }
 
     fn keyboard_probe(&self) -> (bool, String) {

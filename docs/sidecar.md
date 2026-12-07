@@ -1,15 +1,17 @@
 # The Sidecar — proven on Windows and Linux
 
-## Windows engine: Cohere Transcribe 2 Nano — 2026-12-07
+## Engine: Cohere Transcribe 2 Nano — Windows 2026-12-07, Linux next
 
 From v0.7.0, sayit on Windows runs **Cohere Transcribe 2 Nano** (450M
 parameters, Apache 2.0) on **CrispASR** v0.8.57, a whisper.cpp fork.
 Whisper small is kept as the fallback. Why: on the RTX 2070 Nano's
 median engine time is 287 ms against Whisper's 415 ms, with equal accuracy
 on our clips. See [`cohere-nano-bench.md`](cohere-nano-bench.md) for the
-bench, the checksums and the tuning. Linux still runs Whisper (see below).
+bench, the checksums and the tuning. Linux runs Nano too, from its own
+signed CUDA companion; see [Linux Nano](#linux-nano) below.
 
-**What's installed** (both gitignored, fetched by hand like Whisper's files):
+**What's installed on Windows** (both gitignored, fetched by hand like
+Whisper's files):
 
 - `sidecar/crispasr/crispasr-windows-x86_64-cuda13/crispasr.exe` and the DLLs
   beside it, unzipped from `crispasr-windows-x86_64-cuda13.zip` (CrispASR
@@ -18,12 +20,13 @@ bench, the checksums and the tuning. Linux still runs Whisper (see below).
 - `models/cohere-transcribe-2-nano-q8_0.gguf`: 504 MB, Q8_0.
 
 **How sayit picks an engine.** Each platform lists engines in order of
-preference (`Platform::engines()`). On Windows the order is Nano, then
-Whisper; on Linux it is Whisper only. The first engine whose exe and model
-both exist runs. Each file is looked for in this order: the engine's own
-environment variable, then the managed folder, then repo-relative paths
-walking up from `sayit.exe`. The log names the winner, and why any engine
-before it was passed over:
+preference (`Platform::engines()`). On both Windows and Linux the order is
+Nano, then Whisper. The first engine whose exe and model both exist runs.
+Each file is looked for in this order: the engine's own environment
+variable, then the managed folder, then repo-relative paths walking up from
+`sayit.exe`. The log names the winner, and why any engine before it was
+passed over. It says so at the first start, and again whenever a later
+start (every wake from idle sleep is one) picks a different engine:
 
 ```
 [sayit] engine: Nano (…\crispasr.exe, model …\cohere-transcribe-2-nano-q8_0.gguf)
@@ -37,8 +40,10 @@ before it was passed over:
 The variables are kept apart on purpose, so an old `SAYIT_SIDECAR` that
 points at `whisper-server.exe` is never started with Nano's flags.
 **To roll back** to Whisper without reinstalling, make Nano not found and
-restart sayit. For the installed app, that means removing the two
-`SAYIT_NANO_*` variables.
+restart sayit. For the installed Windows app, that means removing the two
+`SAYIT_NANO_*` variables. On Linux, set `SAYIT_NANO_MODEL` to a path that
+doesn't exist (deleting the model works too, but the background fetch below
+downloads it again).
 
 **How it runs** (`engine.rs` holds every per-engine difference):
 
@@ -77,6 +82,83 @@ plus `language=en`, and it returns `{"text": …}`.
   - a stitched 40.2 s clip, which Nano splits into chunks internally,
     answered in 0.94 s.
 - Killing sayit took `crispasr.exe` down with it.
+
+## Linux Nano
+
+On Linux, sayit downloads Nano into the managed folder
+(`${XDG_DATA_HOME:-~/.local/share}/dev.khalid.sayit`) beside Whisper's
+files, and runs it from there:
+
+```
+engine/whisper-server                          Whisper small's program (and whatever its archive ships)
+engine/crispasr                                Nano's program
+engine/crispasr.backend                        which build that is: cuda-12.4-sm86
+models/ggml-small.bin
+models/cohere-transcribe-2-nano-q8_0.gguf
+```
+
+```bash
+~/.local/share/dev.khalid.sayit/engine/crispasr --server \
+  -m ~/.local/share/dev.khalid.sayit/models/cohere-transcribe-2-nano-q8_0.gguf \
+  --host 127.0.0.1 --port 8642 -l en -nt
+```
+
+with `CRISPASR_COHERE_V2_GRAPH_CACHE=1`, exactly as on Windows.
+
+**The companion.** `.github/workflows/engine-linux.yml` (run by hand,
+companion `crispasr`) builds CrispASR v0.8.57's `crispasr` in the same
+`nvidia/cuda:12.4.1-devel-ubuntu22.04` container as `whisper-server`, for
+SM 8.6, with `GGML_STATIC` linking the CUDA runtime and cuBLAS in. OpenMP is
+off (ggml's and CrispASR's own), so nothing needs `libgomp`, and the CPU
+code targets AVX2 rather than the build machine. Before anything is signed,
+the job:
+
+- fails unless `ldd` lists only the driver's `libcuda.so.1` and the C/C++
+  runtime (`libc`, `libm`, `libdl`, `libpthread`, `librt`, `libstdc++`,
+  `libgcc_s`, the loader);
+- downloads the pinned model, checks its size and SHA-256, starts the server
+  with sayit's command line (plus `-ng`, since the runner has no GPU) and
+  requires the JFK sample's "ask not what your country can do for you".
+
+It publishes `crispasr-cuda-linux-x86_64.tar.gz` (folder `crispasr-cuda/`:
+the program, CrispASR's `LICENSE` and `THIRD_PARTY_NOTICES.txt`) and
+`crispasr-linux-x86_64.json` with its `.sig`, signed with the updater key
+exactly like `whisper-server`'s manifest, under the release tag
+`engine-crispasr-v0.8.57-cuda12.4`.
+
+**The download** (`platform/linux/assets.rs`):
+
+- The manifest must verify against the updater key and name the
+  `cuda-12.4-sm86` backend. The archive is checked against the manifest's
+  size and SHA-256; `crispasr` is renamed into `engine/` without touching
+  `whisper-server`, then the archive is deleted.
+- The model comes from `cstr/cohere-transcribe-2.0-nano-GGUF` on Hugging
+  Face, pinned to commit `9a191d6b`: 504,498,240 bytes, SHA-256
+  `190d17c4cc5eb57cea55d4b8dae41ec1c033c6f7e8a7bd1efcd526d0cc4e9037` (the
+  file's LFS oid, and the file benched on Windows).
+- Both download to `.part` files that resume after an interruption, and each
+  appears under its real name only after it verifies, so a half-fetched Nano
+  is never chosen.
+- There is no CPU build of the companion, and it carries kernels for SM 8.6
+  only (newer GPUs compile its PTX). So Nano is fetched only where it can
+  start: the NVIDIA driver loaded (`/proc/driver/nvidia/version`) and no GPU
+  older than compute capability 8.6 by `nvidia-smi`. Anywhere else Whisper
+  small runs, on its own CPU build if need be.
+
+**When it downloads.**
+
+- First-run setup fetches Whisper small, then Nano. Nano failing never fails
+  setup: the machine finishes setup on Whisper.
+- Machines that finished setup earlier never run setup again. At every
+  launch, if Nano isn't found, sayit fetches it in the background while the
+  engine it already has answers the key. Once both files verify, the next
+  engine start (the next wake from idle sleep, or the next launch) runs
+  Nano and the log says `engine: Nano`.
+- A Whisper reinstall moves Nano's program across rather than deleting it.
+
+**Verified so far:** the build, the `ldd` check and the CPU smoke test, in
+CI. **Not yet verified:** a live run on the RTX 3070. The checklist is in
+the PR that added this.
 
 ## Linux proof — 2026-08-02
 

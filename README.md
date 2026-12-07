@@ -4,7 +4,7 @@
 
 - **Linux:** double-tap **left Control** (or Caps Lock when GNOME maps it to Control) to start; tap it once to finish.
 - **Windows:** hold **F9** to dictate; release it to finish. Any of F1–F12 can be the key instead: tray → **Trigger key**. The key you pick stops reaching other apps while sayit runs, so F9 (almost unused) is the default.
-- Audio is transcribed locally and pasted into the focused app: by Cohere Transcribe 2 Nano on Windows (Whisper small if Nano isn't installed), by Whisper small on Linux.
+- Audio is transcribed locally and pasted into the focused app by Cohere Transcribe 2 Nano, with Whisper small behind it whenever Nano isn't installed (on Linux: until its download finishes, and on machines whose GPU can't run Nano's CUDA build).
 - No account, cloud API, telemetry, or per-use cost.
 
 ## Linux
@@ -13,8 +13,10 @@ The first supported Linux target is GNOME on Wayland with PipeWire, an NVIDIA
 RTX 3070, and x86_64. Ghostty, Helium, and Zed are the acceptance applications.
 
 A first-run window checks the microphone, readable keyboard event device, and
-`/dev/uinput`; downloads and verifies the model/engine if needed; warms the
-engine; and contains a test paste. Later failures are reported in the tray under
+`/dev/uinput`; downloads and verifies the engines and models if needed
+(Whisper small, then Nano); warms the engine; and contains a test paste.
+Machines set up before Linux had Nano fetch it in the background at launch,
+on Whisper meanwhile. Later failures are reported in the tray under
 **Diagnostics…**.
 
 sayit does **not** grab the keyboard. It examines input events only to recognize
@@ -31,8 +33,9 @@ scripts/install-linux.sh [path/to/sayit-linux-x86_64]
 
 This is a rootless per-user install at `~/.local/bin/sayit`. Runtime assets live
 under `${XDG_DATA_HOME:-~/.local/share}/dev.khalid.sayit`. The script does not
-install packages. Released builds bootstrap a signed CUDA companion when
-available and fall back to the pinned official CPU engine.
+install packages. Released builds bootstrap signed CUDA companions when
+available: Nano's, and Whisper's, which falls back to the pinned official
+CPU engine.
 
 Host runtime libraries are GTK 3, WebKitGTK 4.1, ALSA/PipeWire, and an active
 StatusNotifierItem tray extension. NVIDIA users need only the normal driver;

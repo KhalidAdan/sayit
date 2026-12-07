@@ -12,13 +12,14 @@ type Snapshot = {
   microphoneOk: boolean;
   microphoneDetail: string;
   assetsOk: boolean;
+  engineName: string | null;
   enginePath: string;
   modelPath: string;
   error: string | null;
 };
 
 type Progress = {
-  asset: "engine" | "model";
+  asset: "Whisper engine" | "Whisper model" | "Nano engine" | "Nano model";
   downloaded: number;
   total: number;
   phase: "downloading" | "verifying" | "ready";
@@ -56,8 +57,8 @@ async function refresh() {
     "engine",
     state.assetsOk || state.ready,
     state.assetsOk
-      ? `Whisper small · ${state.modelPath}`
-      : "Whisper small · downloads once, then stays here",
+      ? `${state.engineName} · ${state.modelPath}`
+      : "Speech engine · downloads once, then stays here",
   );
   prepare.hidden = state.ready;
   prepare.textContent = state.running ? "Preparing…" : state.assetsOk ? "Warm the engine" : "Prepare this machine";
