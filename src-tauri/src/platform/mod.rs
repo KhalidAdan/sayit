@@ -10,6 +10,7 @@
 //! bodies are honest no-ops most platforms won't need; everything else is
 //! a real seam with a real divergence behind it.
 
+use crate::engine::Engine;
 use crate::inject::InjectTiming;
 use crate::settings::Settings;
 use std::future::Future;
@@ -80,13 +81,19 @@ pub trait Platform: Send + Sync + Sized + 'static {
     /// (paths.rs applies that first).
     fn data_dir() -> PathBuf;
 
-    /// The sidecar binary's file name (`whisper-server.exe` vs
-    /// `whisper-server`).
-    fn sidecar_exe_name() -> &'static str;
+    /// The speech engines this OS can run, best first. sayit runs the first
+    /// one whose program and model are both on disk (engine.rs). Windows
+    /// prefers Nano and falls back to Whisper; Linux runs Whisper until
+    /// Nano's build and signed download exist there.
+    fn engines() -> &'static [Engine];
 
-    /// Repo/installed-layout search list for `paths::find_from`, as
-    /// forward-slash relative paths.
-    fn sidecar_candidates() -> &'static [&'static str];
+    /// An engine program's file name here (`crispasr.exe`,
+    /// `whisper-server`, …).
+    fn sidecar_exe_name(engine: Engine) -> &'static str;
+
+    /// Repo/installed-layout search list for an engine's program, for
+    /// `paths::find_from`, as forward-slash relative paths.
+    fn sidecar_candidates(engine: Engine) -> &'static [&'static str];
 
     // ───────── trigger ─────────
 

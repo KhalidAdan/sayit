@@ -37,11 +37,11 @@ flowchart TD
     end
 
     subgraph EXT["Sidecar process"]
-        WS["whisper-server.exe"]
+        WS["crispasr.exe (Nano) or whisper-server.exe"]
     end
 
     subgraph DISK["Disk"]
-        MODEL["models/ggml-small.bin"]
+        MODEL["models/cohere-transcribe-2-nano-q8_0.gguf or ggml-small.bin"]
         VAD["models/ggml-silero-v5.1.2.bin (opt-in)"]
         PACK["soundpack/*.ogg|wav"]
         GAPLOG["gap-log.csv"]
@@ -56,7 +56,7 @@ flowchart TD
     TRA -- "WAV over localhost HTTP" --> WS
     WS --> GPU
     MODEL --> WS
-    VAD -- "--vad" --> WS
+    VAD -- "--vad (Whisper only)" --> WS
     SIDE -- "spawn / warmup / kill" --> WS
     INJ -- "set text + Ctrl+V" --> CLIP --> FOCUS
     PACK --> SND --> SPK
