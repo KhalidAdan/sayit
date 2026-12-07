@@ -98,7 +98,7 @@ pub fn setup_snapshot(app: AppHandle) -> Snapshot {
         uinput_detail,
         microphone_ok,
         microphone_detail,
-        assets_ok: crate::paths::sidecar_exe().is_ok() && crate::paths::model().is_ok(),
+        assets_ok: crate::sidecar::locate().is_ok(),
         engine_path: engine.display().to_string(),
         model_path: model.display().to_string(),
         error: last_error,

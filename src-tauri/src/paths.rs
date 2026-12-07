@@ -4,6 +4,7 @@
 //! facts (data-dir root, exe name, candidate layouts) come from the
 //! platform backend as data.
 
+use crate::engine::Engine;
 use crate::platform::Platform;
 use std::path::{Path, PathBuf};
 
@@ -39,38 +40,52 @@ fn find(env_key: &str, managed: PathBuf, candidates: &[PathBuf]) -> Option<PathB
     find_from(&exe_dir, candidates)
 }
 
-pub fn sidecar_exe() -> Result<PathBuf, String> {
-    let candidates: Vec<PathBuf> = crate::platform::Current::sidecar_candidates()
+/// An engine's program: its own variable (engine.rs), then
+/// `engine/<name>` in the managed dir, then the platform's layouts.
+pub fn sidecar_exe(engine: Engine) -> Result<PathBuf, String> {
+    let candidates: Vec<PathBuf> = crate::platform::Current::sidecar_candidates(engine)
         .iter()
         .map(PathBuf::from)
         .collect();
-    let name = crate::platform::Current::sidecar_exe_name();
+    let name = crate::platform::Current::sidecar_exe_name(engine);
+    let env = engine.sidecar_env();
 
-    find(
-        "SAYIT_SIDECAR",
-        managed_dir().join("engine").join(name),
-        &candidates,
-    )
-    .ok_or_else(|| {
+    find(env, managed_dir().join("engine").join(name), &candidates).ok_or_else(|| {
         format!(
-            "{name} not found — run sayit setup or set SAYIT_SIDECAR (expected under {})",
+            "{name} not found — run sayit setup or set {env} (expected under {})",
             managed_dir().display()
         )
     })
 }
 
-pub fn model() -> Result<PathBuf, String> {
-    find(
-        "SAYIT_MODEL",
-        managed_dir().join("models/ggml-small.bin"),
-        &[PathBuf::from("models/ggml-small.bin")],
-    )
-    .ok_or_else(|| {
+/// An engine's model: its own variable, then `models/<file>` in the
+/// managed dir, then the same path up from the executable.
+pub fn model(engine: Engine) -> Result<PathBuf, String> {
+    let file = engine.model_file();
+    let env = engine.model_env();
+    let rel = PathBuf::from("models").join(file);
+    find(env, managed_dir().join(&rel), &[rel]).ok_or_else(|| {
         format!(
-            "ggml-small.bin not found — run sayit setup or set SAYIT_MODEL (expected under {})",
+            "{file} not found — run sayit setup or set {env} (expected under {})",
             managed_dir().display()
         )
     })
+}
+
+/// Both of an engine's files, each confirmed on disk: what engine::choose
+/// needs to decide. (An override variable is taken at its word by `find`;
+/// here a variable naming a file that isn't there counts as not found, so
+/// the next engine gets its turn instead of a spawn that can only fail.)
+pub fn engine_files(engine: Engine) -> Result<(PathBuf, PathBuf), String> {
+    let exe = sidecar_exe(engine)?;
+    if !exe.exists() {
+        return Err(format!("{} does not exist", exe.display()));
+    }
+    let model = model(engine)?;
+    if !model.exists() {
+        return Err(format!("{} does not exist", model.display()));
+    }
+    Ok((exe, model))
 }
 
 /// The Silero VAD weights for whisper-server's `--vad` (sidecar.rs): the
@@ -92,7 +107,7 @@ pub fn vad_model() -> Result<PathBuf, String> {
         // rather than handing whisper-server a path it can't open.
         .filter(|p| p.exists())
         .or_else(|| {
-            let beside = model().ok()?.with_file_name(VAD_MODEL_FILE);
+            let beside = model(Engine::Whisper).ok()?.with_file_name(VAD_MODEL_FILE);
             beside.exists().then_some(beside)
         })
         .ok_or_else(|| {

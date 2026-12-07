@@ -9,6 +9,7 @@ mod input;
 mod tray;
 mod update;
 
+use crate::engine::Engine;
 use crate::inject::InjectTiming;
 use crate::platform::{Platform, PlatformInfo};
 use crate::settings::Settings;
@@ -76,16 +77,29 @@ impl Platform for LinuxBackend {
         root.join("dev.khalid.sayit")
     }
 
-    fn sidecar_exe_name() -> &'static str {
-        "whisper-server"
+    /// Whisper only, for now: Nano needs its own CUDA build in
+    /// engine-linux.yml and a signed download in assets.rs before setup can
+    /// offer it here.
+    fn engines() -> &'static [Engine] {
+        &[Engine::Whisper]
     }
 
-    fn sidecar_candidates() -> &'static [&'static str] {
-        &[
-            "sidecar/whisper-server",
-            "sidecar/whisper-cuda/whisper-server",
-            "sidecar/whisper-bin-x64/whisper-server",
-        ]
+    fn sidecar_exe_name(engine: Engine) -> &'static str {
+        match engine {
+            Engine::Nano => "crispasr",
+            Engine::Whisper => "whisper-server",
+        }
+    }
+
+    fn sidecar_candidates(engine: Engine) -> &'static [&'static str] {
+        match engine {
+            Engine::Nano => &[],
+            Engine::Whisper => &[
+                "sidecar/whisper-server",
+                "sidecar/whisper-cuda/whisper-server",
+                "sidecar/whisper-bin-x64/whisper-server",
+            ],
+        }
     }
 
     fn start_trigger(&self, app: &AppHandle) -> Result<(), String> {

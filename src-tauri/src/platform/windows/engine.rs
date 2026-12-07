@@ -2,12 +2,15 @@
 //! kill-on-close job object plus a toolhelp sweep for orphans left by
 //! previous runs.
 
+use super::WindowsBackend;
+use crate::engine::Engine;
+use crate::platform::Platform;
 use std::process::Child;
 
 /// The job object every spawned engine is assigned to. Its one limit is
 /// KILL_ON_JOB_CLOSE: when sayit dies — cleanly, by crash, by Task
 /// Manager, by a dev run torn down mid-flight — the OS closes our handle,
-/// the job closes, and whisper-server dies with us. This is the crash-safe
+/// the job closes, and the engine dies with us. This is the crash-safe
 /// backstop behind the polite kills in sidecar::sleep and RunEvent::Exit;
 /// without it an orphaned engine squats ~500MB of VRAM until someone
 /// notices (2026-08-02: two orphans starved a nightly Ollama run on this
@@ -53,24 +56,24 @@ pub(super) fn assign_to_job(child: &Child) {
             child.as_raw_handle() as _,
         ) == 0
         {
-            eprintln!("[sayit] couldn't assign whisper-server to the job object");
+            eprintln!("[sayit] couldn't assign the engine to the job object");
         }
     }
 }
 
-/// Kill any whisper-server.exe left over from a previous sayit that died
-/// without cleaning up (pre-job-object builds, or a failed job assign).
-/// Called once at boot, before the first spawn. Without this, the orphan
-/// keeps its VRAM AND its port — whisper-server binds with SO_REUSEADDR,
-/// which on Windows lets our fresh instance bind port 8642 *alongside* the
-/// stale one instead of failing. That's how "two whisper-server.exe at
-/// once" happens: nothing crashes, both hold ~500MB, and requests land on
-/// whichever the OS feels like.
+/// Kill any copy of `kind`'s program left over from a previous sayit that
+/// died without cleaning up (pre-job-object builds, or a failed job
+/// assign). Called once per engine at boot, before the first spawn.
+/// Without this, the orphan keeps its VRAM AND its port — whisper-server
+/// binds with SO_REUSEADDR, which on Windows lets our fresh instance bind
+/// port 8642 *alongside* the stale one instead of failing. That's how "two
+/// whisper-server.exe at once" happens: nothing crashes, both hold ~500MB,
+/// and requests land on whichever the OS feels like.
 ///
-/// Only processes whose image path is exactly OUR resolved sidecar exe are
-/// touched — a whisper-server belonging to some other tool is not ours to
-/// kill.
-pub(super) fn reap_stale() {
+/// Only processes whose image path is exactly OUR resolved program are
+/// touched — a whisper-server or crispasr belonging to some other tool is
+/// not ours to kill.
+pub(super) fn reap_stale(kind: Engine) {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -83,7 +86,8 @@ pub(super) fn reap_stale() {
 
     // Compare canonicalized, lowercased paths: the snapshot reports plain
     // "C:\..." while our resolver may hold a relative or \\?\ form.
-    let Some(ours) = crate::paths::sidecar_exe()
+    let exe_name = <WindowsBackend as Platform>::sidecar_exe_name(kind);
+    let Some(ours) = crate::paths::sidecar_exe(kind)
         .ok()
         .and_then(|p| std::fs::canonicalize(p).ok())
         .map(|p| p.to_string_lossy().to_lowercase())
@@ -102,7 +106,7 @@ pub(super) fn reap_stale() {
         while ok {
             let name_len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(0);
             let name = String::from_utf16_lossy(&entry.szExeFile[..name_len]);
-            if name.eq_ignore_ascii_case("whisper-server.exe") {
+            if name.eq_ignore_ascii_case(exe_name) {
                 let proc = OpenProcess(
                     PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
                     0,
@@ -118,7 +122,7 @@ pub(super) fn reap_stale() {
                             .unwrap_or_else(|_| path.to_lowercase());
                         if theirs == ours {
                             println!(
-                                "[sayit] reaping stale whisper-server (pid {}) from a previous run",
+                                "[sayit] reaping stale {exe_name} (pid {}) from a previous run",
                                 entry.th32ProcessID
                             );
                             TerminateProcess(proc, 1);

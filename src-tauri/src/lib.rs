@@ -8,6 +8,7 @@
 mod capture;
 mod credits;
 mod dictionary;
+mod engine;
 mod hotkey;
 mod inject;
 mod paths;
@@ -90,22 +91,31 @@ async fn stop_and_transcribe(
             ..Take::default()
         });
     }
-    // The dictionary's spellings ride along as Whisper's prompt, so names
-    // come out right the first time; the same vocabulary then checks the
-    // answer for an echo. (The lock drops at the end of this statement —
-    // never held across the .await below.)
-    let vocab = dictionary::vocabulary(&rules.0.lock().unwrap());
+    // On Whisper, the dictionary's spellings ride along as its prompt, so
+    // names come out right the first time; the same vocabulary then checks
+    // the answer for an echo. Nano reads no prompt: its vocabulary stays
+    // empty, so there's no prompt and nothing to echo, and the dictionary
+    // corrects after the fact (below). (The lock drops at the end of this
+    // statement — never held across the .await below.)
+    let engine = sidecar::engine();
+    let vocab = if engine.takes_prompt() {
+        dictionary::vocabulary(&rules.0.lock().unwrap())
+    } else {
+        Vec::new()
+    };
     let prompt = dictionary::prompt(&vocab);
     // Patient: if the take raced an engine wake, wait for it. 90s covers
     // even a first-ever CUDA warmup.
     let (text, timing) =
-        transcribe::transcribe_waiting(samples, prompt, std::time::Duration::from_secs(90)).await?;
+        transcribe::transcribe_waiting(samples, engine, prompt, std::time::Duration::from_secs(90))
+            .await?;
     println!("[sayit] transcribed: {text:?}");
     // Silence filter, layer 3 (credits.rs): drop a subtitle credit the
     // model tacked on ("Thanks for watching!") — only ever at the very end.
     let text = credits::strip(&text).to_owned();
     // Near-silence can make Whisper read the prompt back ("Khalid, sayit,
     // Tauri"). That's the engine, not you: down the "heard nothing" path.
+    // (With no prompt sent, the vocabulary is empty and this never fires.)
     let text = if dictionary::is_prompt_echo(&vocab, &text) {
         println!("[sayit] dictionary: dropped a prompt echo");
         String::new()

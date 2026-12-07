@@ -8,6 +8,7 @@ mod paste;
 mod tray;
 mod trigger;
 
+use crate::engine::Engine;
 use crate::inject::InjectTiming;
 use crate::platform::{Platform, PlatformInfo};
 use crate::settings::Settings;
@@ -64,15 +65,30 @@ impl Platform for WindowsBackend {
         root.join("sayit")
     }
 
-    fn sidecar_exe_name() -> &'static str {
-        "whisper-server.exe"
+    fn engines() -> &'static [Engine] {
+        &[Engine::Nano, Engine::Whisper]
     }
 
-    fn sidecar_candidates() -> &'static [&'static str] {
-        &[
-            "sidecar/whisper-server.exe",
-            "sidecar/whisper-cublas/Release/whisper-server.exe",
-        ]
+    fn sidecar_exe_name(engine: Engine) -> &'static str {
+        match engine {
+            Engine::Nano => "crispasr.exe",
+            Engine::Whisper => "whisper-server.exe",
+        }
+    }
+
+    fn sidecar_candidates(engine: Engine) -> &'static [&'static str] {
+        match engine {
+            // The CUDA 13 build from CrispASR's GitHub release, unzipped
+            // as-is: the exe needs the CUDA DLLs that sit beside it.
+            Engine::Nano => &[
+                "sidecar/crispasr/crispasr.exe",
+                "sidecar/crispasr/crispasr-windows-x86_64-cuda13/crispasr.exe",
+            ],
+            Engine::Whisper => &[
+                "sidecar/whisper-server.exe",
+                "sidecar/whisper-cublas/Release/whisper-server.exe",
+            ],
+        }
     }
 
     /// The plugin goes in with a handler and no keys: the key is a user
@@ -103,8 +119,11 @@ impl Platform for WindowsBackend {
         trigger::claim_saved(app);
         // A previous sayit that died uncleanly may have left its engine
         // behind, still holding VRAM and port 8642. Clear it before
-        // spawning ours, or we'd run two (docs/sidecar.md).
-        engine::reap_stale();
+        // spawning ours, or we'd run two (docs/sidecar.md). Every engine
+        // this OS can run is checked: the last run may have used the other.
+        for &kind in Self::engines() {
+            engine::reap_stale(kind);
+        }
         if let Err(e) = crate::sidecar::start(app) {
             eprintln!("[sayit] engine failed: {e}");
             self.set_tray_status("engine failed — check logs");
@@ -123,10 +142,9 @@ impl Platform for WindowsBackend {
     }
 
     fn engine_model_paths(&self) -> (PathBuf, PathBuf) {
-        (
-            crate::paths::sidecar_exe().unwrap_or_default(),
-            crate::paths::model().unwrap_or_default(),
-        )
+        crate::sidecar::locate()
+            .map(|found| (found.exe, found.model))
+            .unwrap_or_default()
     }
 
     async fn setup_begin(&self, _app: AppHandle) -> Result<(), String> {

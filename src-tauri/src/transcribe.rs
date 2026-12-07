@@ -1,8 +1,10 @@
 //! Stage 3: the model, behind a wall. Wraps samples in a WAV container,
-//! POSTs them to the whisper.cpp sidecar over localhost, returns text.
+//! POSTs them to the engine sidecar over localhost, returns text.
 //! Deliberately boring — the model stays a black box on the far side of
-//! an HTTP boundary you can point at.
+//! an HTTP boundary you can point at. Both engines (engine.rs) answer the
+//! same `POST /inference` with `{"text": …}`; only a few form fields differ.
 
+use crate::engine::Engine;
 use std::io::Cursor;
 use std::time::{Duration, Instant};
 
@@ -20,8 +22,9 @@ pub struct Timing {
     pub attempts: u32,
     /// Encoding samples into an in-memory WAV.
     pub wav_ms: u64,
-    /// POST to localhost → full response body received. This IS whisper
-    /// inference; localhost HTTP overhead is too small to see next to it.
+    /// POST to localhost → full response body received. This IS the
+    /// engine's inference; localhost HTTP overhead is too small to see next
+    /// to it.
     pub http_ms: u64,
     /// JSON field extraction + marker stripping + whitespace normalization.
     pub parse_ms: u64,
@@ -34,6 +37,7 @@ pub struct Timing {
 /// same `prompt` (see `transcribe_with_prompt`).
 pub async fn transcribe_waiting(
     samples: Vec<f32>,
+    engine: Engine,
     prompt: Option<String>,
     deadline: Duration,
 ) -> Result<(String, Timing), String> {
@@ -43,7 +47,7 @@ pub async fn transcribe_waiting(
         attempts += 1;
         // Everything before the attempt that succeeds is "engine wait".
         let waited_ms = started.elapsed().as_millis() as u64;
-        match transcribe_with_prompt(samples.clone(), prompt.as_deref()).await {
+        match transcribe_with_prompt(samples.clone(), engine, prompt.as_deref()).await {
             Ok((text, mut timing)) => {
                 timing.engine_wait_ms = waited_ms;
                 timing.attempts = attempts;
@@ -68,10 +72,12 @@ pub async fn transcribe_waiting(
 
 /// 16kHz mono samples in, whitespace-normalized text out, plus where the
 /// time went. `prompt` is optional (dictionary::prompt: the spellings the
-/// user wants, read to the decoder before the audio). The engine warmup
-/// in sidecar.rs builds its own request, so it never passes through here.
+/// user wants, read to the decoder before the audio), and only ever sent
+/// to an engine that reads one. The engine warmup in sidecar.rs builds its
+/// own request, so it never passes through here.
 pub async fn transcribe_with_prompt(
     samples: Vec<f32>,
+    engine: Engine,
     prompt: Option<&str>,
 ) -> Result<(String, Timing), String> {
     let mut timing = Timing::default();
@@ -85,14 +91,17 @@ pub async fn transcribe_with_prompt(
         .file_name("audio.wav")
         .mime_str("audio/wav")
         .map_err(|e| e.to_string())?;
-    let mut form = reqwest::multipart::Form::new()
-        .part("file", part)
-        .text("response_format", "json");
+    let mut form = reqwest::multipart::Form::new().part("file", part);
+    for &(key, value) in engine.request_fields() {
+        form = form.text(key, value);
+    }
     // whisper-server's per-request `prompt` field (its --prompt flag, one
     // request at a time; it does not stick to later requests — checked on
     // the bundled v1.9.1). None adds no field at all: a dictionary-less
-    // take sends the same two fields it always did.
-    if let Some(prompt) = prompt {
+    // take sends the same two fields it always did. Never to Nano: the
+    // model has no prompt input, and CrispASR documents the field only as
+    // Whisper's.
+    if let Some(prompt) = prompt.filter(|_| engine.takes_prompt()) {
         form = form.text("prompt", prompt.to_string());
     }
 

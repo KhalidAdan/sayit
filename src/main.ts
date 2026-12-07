@@ -359,7 +359,7 @@ const runTake = (keyUpMs: number) => Effect.gen(function* () {
         row("mic stop", take.stopMs, "tail + teardown + resample"),
         row("engine wait", take.engineWaitMs, `${take.attempts} attempt${take.attempts === 1 ? "" : "s"}`),
         row("wav encode", take.wavMs),
-        row("inference", take.httpMs, "whisper, http round-trip"),
+        row("inference", take.httpMs, "engine, http round-trip"),
         row("parse", take.parseMs),
         row("dictionary", Math.round(take.dictUs / 1000), `(${take.dictUs}µs)`),
         row("ipc toll", ipcMs, "webview ↔ rust, both commands"),

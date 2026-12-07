@@ -1,6 +1,7 @@
 //! First-run companion bootstrap. Downloads are restartable, checksummed,
 //! and become visible to the runtime only through an atomic rename.
 
+use crate::engine::Engine;
 use base64::Engine as _;
 use futures_util::StreamExt;
 use minisign_verify::{PublicKey, Signature};
@@ -315,7 +316,7 @@ pub async fn ensure(app: &AppHandle) -> Result<(), String> {
     copy_local_soundpack(&managed);
 
     let downloads = managed.join("downloads");
-    if crate::paths::sidecar_exe().is_err() {
+    if crate::paths::sidecar_exe(Engine::Whisper).is_err() {
         let engine = engine_spec().await;
         let archive = downloads.join(format!("whisper-{}.tar.gz", engine.backend));
         download(
@@ -348,7 +349,8 @@ pub async fn ensure(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn assets_ready() -> bool {
-    crate::paths::sidecar_exe().is_ok() && crate::paths::model().is_ok()
+    crate::paths::sidecar_exe(Engine::Whisper).is_ok()
+        && crate::paths::model(Engine::Whisper).is_ok()
 }
 
 pub fn paths() -> (PathBuf, PathBuf) {
