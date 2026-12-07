@@ -156,9 +156,18 @@ exactly like `whisper-server`'s manifest, under the release tag
   Nano and the log says `engine: Nano`.
 - A Whisper reinstall moves Nano's program across rather than deleting it.
 
-**Verified so far:** the build, the `ldd` check and the CPU smoke test, in
-CI. **Not yet verified:** a live run on the RTX 3070. The checklist is in
-the PR that added this.
+**First build, 2026-12-07** (engine-linux.yml run 47922461487, 18 min):
+
+- `ldd` listed only `libcuda.so.1`, `libstdc++`, `libm`, `libgcc_s`, `libc`,
+  `libdl`, `libpthread`, `librt` and the loader.
+- On the runner's CPU, the server took the JFK sample (11.0 s) and answered
+  word-perfect in 0.51 s.
+- The archive is 416,994,470 bytes. The published manifest verifies against
+  the updater key with `assets.rs`'s own steps, and a tampered copy is
+  refused.
+
+**Not yet verified:** a live run on the RTX 3070. The checklist is in the
+PR that added this (#18).
 
 ## Linux proof — 2026-08-02
 
