@@ -1,10 +1,26 @@
-# Infrequent companion build. The signed manifest lets released apps select
-# this RTX-3070 CUDA engine; if it is absent they bootstrap the official CPU
-# build instead of becoming unusable.
+# Infrequent companion builds, run by hand (Actions → Linux CUDA engine →
+# Run workflow, pick a companion). Each publishes an archive plus a manifest
+# signed with the updater key; released apps verify the signature before
+# downloading anything (src-tauri/src/platform/linux/assets.rs).
+#
+# - whisper-server: lets released apps select this RTX-3070 CUDA engine; if
+#   it is absent they bootstrap the official CPU build instead of becoming
+#   unusable.
+# - crispasr: Cohere Transcribe 2 Nano's engine. There is no CPU fallback for
+#   it: if it is absent, or fails to verify, Linux keeps running Whisper small.
+#
+# Both are one executable with the CUDA runtime and cuBLAS linked in, so the
+# desktop host needs only the normal NVIDIA driver (libcuda.so.1).
 name: Linux CUDA engine
 
 on:
   workflow_dispatch:
+    inputs:
+      companion:
+        description: Companion to build and publish
+        type: choice
+        options: [crispasr, whisper-server, both]
+        default: crispasr
 
 permissions:
   contents: write
@@ -12,9 +28,18 @@ permissions:
 env:
   ENGINE_TAG: engine-v1.9.1-cuda12.4
   ENGINE_ARCHIVE: whisper-cuda-linux-x86_64.tar.gz
+  NANO_VERSION: v0.8.57
+  NANO_TAG: engine-crispasr-v0.8.57-cuda12.4
+  NANO_ARCHIVE: crispasr-cuda-linux-x86_64.tar.gz
+  NANO_MANIFEST: crispasr-linux-x86_64.json
+  # The model the smoke test runs. Must match NANO_MODEL_* in assets.rs.
+  NANO_MODEL_URL: https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/9a191d6b52e9f34aeb69411cb801c0ec4931f857/cohere-transcribe-2-nano-q8_0.gguf
+  NANO_MODEL_SHA256: 190d17c4cc5eb57cea55d4b8dae41ec1c033c6f7e8a7bd1efcd526d0cc4e9037
+  NANO_MODEL_SIZE: "504498240"
 
 jobs:
   build:
+    if: inputs.companion != 'crispasr'
     runs-on: ubuntu-latest
     container: nvidia/cuda:12.4.1-devel-ubuntu22.04
     steps:
@@ -84,4 +109,138 @@ jobs:
               --title "sayit Linux CUDA engine · whisper.cpp v1.9.1" \
               --notes "Pinned local inference companion for Linux x86_64 / CUDA 12.4 / SM 8.6." \
               "$ENGINE_ARCHIVE" engine-linux-x86_64.json engine-linux-x86_64.json.sig
+          fi
+
+  crispasr:
+    if: inputs.companion != 'whisper-server'
+    runs-on: ubuntu-latest
+    container: nvidia/cuda:12.4.1-devel-ubuntu22.04
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y git gh cmake ninja-build curl ca-certificates
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Build crispasr for Ampere
+        run: |
+          # ggml and c2pa-audio are submodules; the CLI needs both.
+          git clone --depth 1 --branch "$NANO_VERSION" --recurse-submodules \
+            https://github.com/CrispStrobe/CrispASR.git /tmp/crispasr
+          # Same arrangement as whisper-server: the toolkit's stub libcuda
+          # satisfies the link (the target machine's driver provides the
+          # real one), and GGML_STATIC links the CUDA runtime and cuBLAS in.
+          # No OpenMP anywhere (ggml's or CrispASR's mel), so nothing needs
+          # libgomp; the CPU paths match the Windows build Nano was benched
+          # on. AVX2 baseline, not the runner's CPU (-march=native).
+          export LDFLAGS="-L/usr/local/cuda-12.4/compat -Wl,-rpath-link,/usr/local/cuda-12.4/compat"
+          cmake -S /tmp/crispasr -B /tmp/crispasr/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DGGML_STATIC=ON \
+            -DGGML_CUDA=ON \
+            -DGGML_CUDA_NCCL=OFF \
+            -DCMAKE_CUDA_ARCHITECTURES=86 \
+            -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON \
+            -DGGML_AVX512=OFF \
+            -DGGML_OPENMP=OFF \
+            -DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON \
+            -DCRISPASR_BUILD_TESTS=OFF \
+            -DCRISPASR_BUILD_EXAMPLES=ON \
+            -DCRISPASR_BUILD_SERVER=OFF
+          cmake --build /tmp/crispasr/build --target crispasr-cli --parallel "$(nproc)"
+          mkdir -p crispasr-cuda
+          cp /tmp/crispasr/build/bin/crispasr crispasr-cuda/
+          chmod 755 crispasr-cuda/crispasr
+          cp /tmp/crispasr/LICENSE crispasr-cuda/LICENSE
+          cp /tmp/crispasr/THIRD_PARTY_NOTICES.txt crispasr-cuda/THIRD_PARTY_NOTICES.txt
+      - name: Check runtime dependencies
+        run: |
+          # The companion must start on a desktop with only the NVIDIA driver
+          # installed: libcuda.so.1, plus the C/C++ runtime every distro has.
+          # Anything else (libcudart, libcublas, libgomp, libopenblas, …)
+          # fails the build rather than the user's first take.
+          deps=$(LD_LIBRARY_PATH=/usr/local/cuda-12.4/compat ldd crispasr-cuda/crispasr)
+          echo "$deps"
+          if echo "$deps" | grep 'not found'; then
+            echo '::error::crispasr has unresolved runtime dependencies' >&2
+            exit 1
+          fi
+          if ! echo "$deps" | grep -q 'libcuda\.so\.1'; then
+            echo '::error::crispasr does not link libcuda.so.1; was it built without CUDA?' >&2
+            exit 1
+          fi
+          unexpected=$(echo "$deps" | awk '{print $1}' | xargs -n1 basename \
+            | grep -vxE 'linux-vdso\.so\.1|ld-linux-x86-64\.so\.2|libc\.so\.6|libm\.so\.6|libdl\.so\.2|libpthread\.so\.0|librt\.so\.1|libstdc\+\+\.so\.6|libgcc_s\.so\.1|libcuda\.so\.1' || true)
+          if [ -n "$unexpected" ]; then
+            echo "::error::crispasr needs libraries beyond the driver and the C/C++ runtime: $unexpected" >&2
+            exit 1
+          fi
+      - name: Smoke test with sayit's command line
+        run: |
+          # The runner has no GPU, so -ng runs the same binary on the CPU;
+          # everything else is exactly what sayit starts and sends
+          # (src-tauri/src/engine.rs).
+          curl -fL --retry 3 -o /tmp/nano.gguf "$NANO_MODEL_URL"
+          test "$(stat -c%s /tmp/nano.gguf)" = "$NANO_MODEL_SIZE"
+          echo "$NANO_MODEL_SHA256  /tmp/nano.gguf" | sha256sum -c -
+          export LD_LIBRARY_PATH=/usr/local/cuda-12.4/compat
+          CRISPASR_COHERE_V2_GRAPH_CACHE=1 ./crispasr-cuda/crispasr --server \
+            -m /tmp/nano.gguf --host 127.0.0.1 --port 8642 -l en -nt -ng \
+            > /tmp/crispasr-server.log 2>&1 &
+          server=$!
+          for _ in $(seq 1 300); do
+            curl -fs http://127.0.0.1:8642/health >/dev/null && break
+            kill -0 "$server" 2>/dev/null || break
+            sleep 1
+          done
+          answer=$(curl -fsS --max-time 600 http://127.0.0.1:8642/inference \
+            -F file=@/tmp/crispasr/samples/jfk.wav \
+            -F response_format=json -F language=en) || answer=""
+          kill "$server" 2>/dev/null || true
+          cat /tmp/crispasr-server.log
+          echo "answer: $answer"
+          if ! echo "$answer" | grep -qi 'ask not what your country can do for you'; then
+            echo '::error::crispasr did not transcribe the JFK sample' >&2
+            exit 1
+          fi
+      - name: Package
+        run: |
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+            -czf "$NANO_ARCHIVE" crispasr-cuda
+          ls -l "$NANO_ARCHIVE"
+      - name: Finalize manifest and signature
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          export SHA=$(sha256sum "$NANO_ARCHIVE" | cut -d' ' -f1)
+          export SIZE=$(stat -c%s "$NANO_ARCHIVE")
+          node <<'NODE'
+          const fs=require('fs');
+          fs.writeFileSync(process.env.NANO_MANIFEST, JSON.stringify({
+            backend:'cuda-12.4-sm86',
+            url:`https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/${process.env.NANO_TAG}/${process.env.NANO_ARCHIVE}`,
+            size:Number(process.env.SIZE),
+            sha256:process.env.SHA,
+            archiveRoot:'crispasr-cuda'
+          }, null, 2) + '\n');
+          NODE
+          cat "$NANO_MANIFEST"
+          npx tauri signer sign "$NANO_MANIFEST"
+      - name: Publish companion release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$NANO_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$NANO_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+              "$NANO_ARCHIVE" "$NANO_MANIFEST" "$NANO_MANIFEST.sig"
+          else
+            gh release create "$NANO_TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "sayit Linux CUDA engine · CrispASR $NANO_VERSION (Cohere Transcribe 2 Nano)" \
+              --notes "Pinned local inference companion for Linux x86_64 / CUDA 12.4 / SM 8.6: CrispASR's crispasr, built from the $NANO_VERSION tag with the CUDA runtime and cuBLAS linked in. Needs only the NVIDIA driver." \
+              "$NANO_ARCHIVE" "$NANO_MANIFEST" "$NANO_MANIFEST.sig"
           fi

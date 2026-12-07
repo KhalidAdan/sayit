@@ -11,8 +11,10 @@
 //!   (docs/cohere-nano-bench.md). It reads no prompt, so the dictionary
 //!   corrects its spelling only after the fact.
 //! - **Whisper**: whisper.cpp's `whisper-server` running Whisper small,
-//!   sayit's engine from v1 through v0.6. Still Linux's engine until Nano's
-//!   build and signed download are ported there.
+//!   sayit's engine from v1 through v0.6, and the fallback on both OSes:
+//!   it runs whenever Nano's files aren't both in place (on Linux, until
+//!   the background fetch has verified them, and always on a machine whose
+//!   GPU can't run Nano's CUDA build).
 //!
 //! Each platform lists the engines it can run, best first
 //! (`Platform::engines`), and sayit runs the first one whose program and

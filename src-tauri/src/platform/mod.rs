@@ -82,9 +82,8 @@ pub trait Platform: Send + Sync + Sized + 'static {
     fn data_dir() -> PathBuf;
 
     /// The speech engines this OS can run, best first. sayit runs the first
-    /// one whose program and model are both on disk (engine.rs). Windows
-    /// prefers Nano and falls back to Whisper; Linux runs Whisper until
-    /// Nano's build and signed download exist there.
+    /// one whose program and model are both on disk (engine.rs). Both OSes
+    /// prefer Nano and fall back to Whisper.
     fn engines() -> &'static [Engine];
 
     /// An engine program's file name here (`crispasr.exe`,

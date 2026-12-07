@@ -30,6 +30,8 @@ pub struct Snapshot {
     microphone_ok: bool,
     microphone_detail: String,
     assets_ok: bool,
+    /// The engine sayit would start now (engine.rs names), if any.
+    engine_name: Option<&'static str>,
     engine_path: String,
     model_path: String,
     error: Option<String>,
@@ -86,6 +88,9 @@ pub fn setup_snapshot(app: AppHandle) -> Snapshot {
     };
 
     let (engine, model) = platform.engine_model_paths();
+    let engine_name = crate::sidecar::locate()
+        .ok()
+        .map(|found| found.engine.name());
 
     let last_error = state.error.lock().unwrap().clone();
     Snapshot {
@@ -98,7 +103,8 @@ pub fn setup_snapshot(app: AppHandle) -> Snapshot {
         uinput_detail,
         microphone_ok,
         microphone_detail,
-        assets_ok: crate::sidecar::locate().is_ok(),
+        assets_ok: engine_name.is_some(),
+        engine_name,
         engine_path: engine.display().to_string(),
         model_path: model.display().to_string(),
         error: last_error,

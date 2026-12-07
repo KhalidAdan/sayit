@@ -64,9 +64,12 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
 
     let found = locate()?;
     let kind = found.engine;
-    // Said once per run (the engine also starts on every wake): which
-    // engine, from where, and why any better one was passed over.
-    ENGINE_LOGGED.call_once(|| {
+    // Which engine, from where, and why any better one was passed over:
+    // said at the first start, and again only if a later start (the engine
+    // also starts on every wake) picks a different one, as when Linux
+    // finishes fetching Nano in the background.
+    let mut logged = LOGGED.lock().unwrap();
+    if *logged != Some(kind) {
         for why in &found.passed_over {
             println!("[sayit] engine passed over — {why}");
         }
@@ -76,7 +79,9 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
             found.exe.display(),
             found.model.display()
         );
-    });
+        *logged = Some(kind);
+    }
+    drop(logged);
     let mut command = Command::new(&found.exe);
     command.args(kind.args(&found.model, transcribe::SIDECAR_PORT));
     command.envs(kind.env().iter().copied());
@@ -109,7 +114,8 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-static ENGINE_LOGGED: std::sync::Once = std::sync::Once::new();
+/// The engine the log last named.
+static LOGGED: Mutex<Option<Engine>> = Mutex::new(None);
 
 // Silence filter, layer 2 — OPT-IN: whisper-server's built-in voice
 // activity detector. Silero VAD (a 0.9 MB model the server runs on the
