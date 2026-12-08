@@ -85,7 +85,8 @@ const lastFailureRef = Ref.unsafeMake<string | null>(null);
 const engineRef = Ref.unsafeMake<Engine>("waking"); // boot starts the engine
 const keepAwakeRef = Ref.unsafeMake(false);
 const lastGapMs = Ref.unsafeMake<number | null>(null);
-const updateReadyRef = Ref.unsafeMake<string | null>(null);
+// What the idle line says about a newer version, once there is one.
+const updateNoteRef = Ref.unsafeMake<string | null>(null);
 const platformRef = Ref.unsafeMake<PlatformInfo>({
   os: "windows",
   triggerHint: "hold F9 to dictate",
@@ -211,7 +212,7 @@ const show = (next: State): Effect.Effect<void> =>
         yield* trayStatus("waking up…");
       } else {
         const gap = yield* Ref.get(lastGapMs);
-        const update = yield* Ref.get(updateReadyRef);
+        const update = yield* Ref.get(updateNoteRef);
         const platform = yield* Ref.get(platformRef);
         const failure = yield* Ref.get(lastFailureRef);
         const base =
@@ -221,7 +222,7 @@ const show = (next: State): Effect.Effect<void> =>
               ? `ready — ${platform.triggerHint}`
               : `ready — last take ${gap}ms`;
         yield* trayStatus(
-          update === null ? base : `${base} · v${update} ready on restart`,
+          update === null ? base : `${base} · ${update}`,
         );
       }
       yield* armSleepTimer;
@@ -492,16 +493,24 @@ listen<boolean>("keep_awake", (e) =>
   ),
 );
 
-// An update was downloaded and staged (update.rs); it applies on next
-// launch. Never interrupt the user — just note it in the idle tray text.
-listen<string>("update_installed", (e) =>
+// A newer version is ready. Never interrupt the user — just note it in the
+// idle tray text.
+const noteUpdate = (note: string) =>
   void Effect.runPromise(
     Effect.gen(function* () {
-      yield* Ref.set(updateReadyRef, e.payload);
+      yield* Ref.set(updateNoteRef, note);
       if ((yield* Ref.get(stateRef)) === "idle") yield* show("idle");
     }),
-  ),
-);
+  );
+
+// Linux swapped in the new binary (platform/linux/update.rs); it runs from
+// the next launch.
+listen<string>("update_installed", (e) => noteUpdate(`v${e.payload} ready on restart`));
+
+// Windows downloaded the installer (platform/windows/update.rs). Nothing
+// installs until the tray's "Update to v…" item, just below this line, is
+// picked: the install closes sayit and may ask for UAC (docs/updates.md).
+listen<string>("update_waiting", (e) => noteUpdate(`v${e.payload} ready to install`));
 
 listen("pipeline_error", (e) =>
   void Effect.runPromise(

@@ -190,8 +190,9 @@ pub trait Platform: Send + Sync + Sized + 'static {
     // ───────── self-update ─────────
 
     /// Fire-and-forget: spawn the async update check on the Tauri runtime.
-    /// Each backend owns its own spawn — Windows drives the installer
-    /// plugin, Linux stages an A/B binary swap.
+    /// Each backend owns its own spawn. Windows downloads the installer and
+    /// offers it in the tray, installing only when it is picked; Linux
+    /// stages an A/B binary swap that takes effect on the next launch.
     fn start_update_check(&self, app: &AppHandle);
 
     /// Clear the update-pending marker once a boot survived. Linux-only

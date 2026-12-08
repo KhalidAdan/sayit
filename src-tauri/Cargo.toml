@@ -36,6 +36,9 @@ rodio = "0.20"
 [target.'cfg(windows)'.dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-global-shortcut = "2"
+# The update helper's script goes to PowerShell as -EncodedCommand
+# (platform/windows/update.rs).
+base64 = "0.22"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_JobObjects",
