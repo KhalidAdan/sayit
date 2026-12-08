@@ -1,21 +1,55 @@
 //! The tray: sayit's only permanent visible presence. Status, microphone,
 //! trigger key, completion voice, engine policy, autostart, and Quit live
 //! here as the key's physical switches rather than a separate settings
-//! screen.
+//! screen. A downloaded update adds one more item under the status line
+//! (update.rs).
 //!
 //! The status text is driven from the TypeScript coordinator (which owns
 //! the state machine) through the `tray_status` command. Rust renders,
 //! TS decides — same seam as everything else.
 
-use super::{trigger, WindowsBackend};
+use super::{trigger, update, WindowsBackend};
 use std::sync::Arc;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::platform::Platform;
 use crate::{settings, MicChoice};
+
+/// What `build` leaves in the backend.
+pub(super) struct Handles {
+    icon: TrayIcon<Wry>,
+    status: MenuItem<Wry>,
+    menu: Menu<Wry>,
+}
+
+impl Handles {
+    /// Live status line + tooltip.
+    pub(super) fn set_status(&self, text: &str) {
+        let _ = self.status.set_text(text);
+        let _ = self.icon.set_tooltip(Some(format!("sayit — {text}")));
+    }
+}
+
+/// Put "Update to vX — restarts sayit" just under the status line, once a
+/// download is verified (update.rs). Picking it is the only way an update
+/// installs.
+pub(super) fn offer_update(
+    backend: &WindowsBackend,
+    app: &AppHandle,
+    version: &str,
+) -> tauri::Result<()> {
+    // Clone the menu out rather than hold the lock: menu calls from this
+    // thread wait on the main thread, which may want the lock for a status.
+    let menu = match backend.tray.lock().unwrap().as_ref() {
+        Some(handles) => handles.menu.clone(),
+        None => return Ok(()),
+    };
+    let item = MenuItem::with_id(app, "update", update::label(version), true, None::<&str>)?;
+    menu.insert(&item, 1)
+}
 
 pub(super) fn build(
     backend: &WindowsBackend,
@@ -158,6 +192,8 @@ pub(super) fn build(
             let id = event.id().as_ref();
             if id == "quit" {
                 app.exit(0); // RunEvent::Exit kills the sidecar on the way out
+            } else if id == "update" {
+                update::install(app);
             } else if id == "about" {
                 // explorer.exe opens URLs in the default browser — no
                 // opener plugin needed for one link.
@@ -230,6 +266,10 @@ pub(super) fn build(
         })
         .build(app)?;
 
-    backend.tray.lock().unwrap().replace((tray, status));
+    backend.tray.lock().unwrap().replace(Handles {
+        icon: tray,
+        status,
+        menu,
+    });
     Ok(())
 }

@@ -6,6 +6,10 @@
 - **Windows:** hold **F9** to dictate; release it to finish. Any of F1–F12 can be the key instead: tray → **Trigger key**. The key you pick stops reaching other apps while sayit runs, so F9 (almost unused) is the default.
 - Audio is transcribed locally and pasted into the focused app: by Cohere Transcribe 2 Nano on Windows (Whisper small if Nano isn't installed), by Whisper small on Linux.
 - No account, cloud API, telemetry, or per-use cost.
+- **Updates** download in the background. On Windows the tray then offers
+  **Update to vX**, and nothing installs or closes until you pick it. If the
+  installer is declined or stalls, sayit starts again by itself. On Linux the
+  new version runs from the next launch. See [`docs/updates.md`](docs/updates.md).
 
 ## Linux
 
@@ -58,3 +62,4 @@ See:
 - [`docs/building-sayit.md`](docs/building-sayit.md) — architecture and build notes
 - [`docs/sidecar.md`](docs/sidecar.md) — local inference companion and measured latency
 - [`docs/test-plan.md`](docs/test-plan.md) — trust and release gates
+- [`docs/updates.md`](docs/updates.md) — how each OS updates, and why Windows waits for the tray

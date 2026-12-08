@@ -1,12 +1,14 @@
 //! The Windows backend: sayit's birthplace. Global-shortcut plugin for the
 //! trigger (an F key the user picks; see trigger.rs), enigo Ctrl+V for the
-//! paste, a job object so the engine cannot outlive the key, and Tauri's
-//! native tray.
+//! paste, a job object so the engine cannot outlive the key, Tauri's
+//! native tray, and updates that install only when picked in that tray
+//! (update.rs).
 
 mod engine;
 mod paste;
 mod tray;
 mod trigger;
+mod update;
 
 use crate::engine::Engine;
 use crate::inject::InjectTiming;
@@ -15,14 +17,13 @@ use crate::settings::Settings;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::sync::Mutex;
-use tauri::menu::MenuItem;
-use tauri::tray::TrayIcon;
-use tauri::{AppHandle, Emitter, Wry};
-use tauri_plugin_updater::UpdaterExt;
+use tauri::{AppHandle, Wry};
 
 pub struct WindowsBackend {
-    /// (tray icon, status menu item) — populated by `build_tray`.
-    tray: Mutex<Option<(TrayIcon<Wry>, MenuItem<Wry>)>>,
+    /// Populated by `build_tray`.
+    tray: Mutex<Option<tray::Handles>>,
+    /// A downloaded, verified update waiting for its tray item.
+    update: Mutex<Option<update::Staged>>,
 }
 
 impl Platform for WindowsBackend {
@@ -43,6 +44,7 @@ impl Platform for WindowsBackend {
     fn init() -> Result<Self, String> {
         Ok(Self {
             tray: Mutex::new(None),
+            update: Mutex::new(None),
         })
     }
 
@@ -152,7 +154,7 @@ impl Platform for WindowsBackend {
     }
 
     fn start_update_check(&self, app: &AppHandle) {
-        tauri::async_runtime::spawn(check_and_install(app.clone()));
+        tauri::async_runtime::spawn(update::check(app.clone()));
     }
 
     fn build_tray(&self, app: &AppHandle, saved: &Settings) -> Result<(), String> {
@@ -160,36 +162,8 @@ impl Platform for WindowsBackend {
     }
 
     fn set_tray_status(&self, text: &str) {
-        if let Some((tray, status)) = self.tray.lock().unwrap().as_ref() {
-            let _ = status.set_text(text);
-            let _ = tray.set_tooltip(Some(format!("sayit — {text}")));
+        if let Some(handles) = self.tray.lock().unwrap().as_ref() {
+            handles.set_status(text);
         }
-    }
-}
-
-/// Tauri's installer-based updater: download, install, takes effect next
-/// launch. NSIS handles the swap; no rollback machinery needed on our side.
-async fn check_and_install(app: AppHandle) {
-    let updater = match app.updater() {
-        Ok(u) => u,
-        Err(e) => {
-            eprintln!("[update] updater unavailable: {e}");
-            return;
-        }
-    };
-    match updater.check().await {
-        Ok(Some(update)) => {
-            let version = update.version.clone();
-            println!("[update] v{version} available — downloading");
-            match update.download_and_install(|_, _| {}, || {}).await {
-                Ok(()) => {
-                    println!("[update] v{version} staged; takes effect next launch");
-                    let _ = app.emit("update_installed", version);
-                }
-                Err(e) => eprintln!("[update] install failed: {e}"),
-            }
-        }
-        Ok(None) => println!("[update] up to date"),
-        Err(e) => eprintln!("[update] check failed (offline is fine): {e}"),
     }
 }

@@ -84,6 +84,24 @@ focused first. Virtual uinput keyboards do not receive the active-session ACL
 that physical `event*` devices do on this host, so the evdev gesture gate is a
 manual physical-key test rather than a misleading synthetic one.
 
+## Windows update gate — a person at the keyboard
+
+Run with an installed older version, a newer release published, and someone
+there to answer UAC (`docs/updates.md`). Never start it and walk away.
+
+- startup downloads the update and installs nothing: sayit keeps dictating,
+  the status line ends in *vX ready to install*, and *Update to vX —
+  restarts sayit* sits under it;
+- pick it and answer **Yes**: sayit closes, the installer runs, and the new
+  version is back without a manual relaunch;
+- pick it and answer **No**: the old version is back within seconds, and the
+  item is offered again on that launch;
+- pick it and leave the prompt: within about 5 minutes the helper stops the
+  installer and the old version is back;
+- after each, `%TEMP%\sayit-update\outcome.txt` names what happened and says
+  sayit started again; note whether the UAC prompt came to the front or only
+  flashed in the taskbar.
+
 ## Layer 3 — Perceptual checks (run per version, human required)
 
 The things only Khalid's ears and hands can judge:
@@ -125,6 +143,7 @@ Team in:* — because memorable bugs teach lessons that stick.
 | **The Ground-Floor Debut** | The first waveform after process start sat against the screen bottom; later takes landed correctly | a hidden GTK window reports the requested size until WebKit realizes its larger host — place again when the native size becomes real | Layer 0 (`waveform::bottom_center`) + Layer 3 cold-show check |
 | **The One-Frame March** | Repositioning on every GTK `Resized` event fixed the first take but reduced the waveform to ~1 FPS | Tao reports every GTK configure event as both move and resize; position changes must deduplicate the reported size or create a feedback loop | Layer 3 cold-show check; Linux `Platform::init_waveform` size guard |
 | **The Orc in the Microphone** | A long completion voice could still be playing when the next take opened the mic | output feedback must stop and acknowledge before capture starts, not when the later press sound plays | Layer 3 sound audition; `Sounds::stop` precedes `capture::start` |
+| **The Update That Waited for Nobody** | The v0.7.0 update ran at startup: sayit quit, the MSI's UAC prompt sat unanswered for 31 minutes, msiexec gave up, and dictation stayed dead with the old version still installed | an update that closes the app must happen while someone is there, and something outside the app must start it again whatever the installer does | design (`platform/windows/update.rs`: tray-picked install + restart helper) + Layer 0 helper tests + the Windows update gate |
 | **The Packet Storm** | Each refused start on a reboot-wedged USB mic abandoned a 20Hz waveform monitor; retries stacked empty bars until the pill raced and its hidden webview flooded | a bounded startup failure must stop every worker it launched, not only return the error | Layer 0 (`capture::complete_start`) + Layer 3 refused-start recovery check |
 
 ## What is deliberately not tested
