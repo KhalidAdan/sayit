@@ -28,10 +28,11 @@ Pure functions, no devices, milliseconds to run. Implemented now:
 | `capture::complete_start` | failed microphone readiness stops both the native stream and waveform monitor |
 | `transcribe::strip_markers` | `[BLANK_AUDIO]` collapses to empty (regression, see ledger); markers dropped while speech survives; plain text untouched; unbalanced brackets can't eat the sentence |
 | `transcribe::wav_bytes` | RIFF/WAVE header; exact byte size; out-of-range samples clamp instead of overflowing |
+| `coordinator` | the whole state machine, driven by events and a pretend clock: parked releases, late answers, both timeouts, engine sleep |
+| `ui::pill` | what the pill shows for each word, and when: open mic, minimum thinking time, verdict fades, placement |
 
-To add when the code arrives: coordinator state-machine transitions (once
-Effect lands, the machine becomes pure and property-testable in vitest);
-hotkey press/release dedupe (extract the transition to a pure function).
+To add when the code arrives: hotkey press/release dedupe (extract the
+transition to a pure function).
 
 ## Layer 1 — Stage contract tests (run when touching a stage)
 
@@ -122,8 +123,8 @@ Team in:* — because memorable bugs teach lessons that stick.
 | **The Unplugging** | USB mic replug hung a WASAPI stream; unbounded thread join wedged the coordinator forever ("app does not work") | never wait unboundedly at a seam: handshake with timeout on stream start, bounded ack on teardown, Effect.timeout as the coordinator's seatbelt | design (capture.rs handshakes, main.ts timeout) + Layer 3: replug the mic mid-session, verify next take works |
 | **The Deadlock Hunt** | Second press after any completed take hung silently: the sleep-timer fiber was forked inside `ensuring()` (a finalizer = uninterruptible region), inherited uninterruptibility, and `Fiber.interrupt` awaited the full 10-minute sleep | fibers forked in finalizers inherit uninterruptible — mark them `Effect.interruptible` AND cancel with `Fiber.interruptFork` (never await a fiber's death on the hot path). Diagnosed by layered probes: hotkey event log → heartbeat → callback probe | design (main.ts) + Layer 2: smoke runs THREE consecutive takes with the engine ready — single-take smoke let this hide for a day |
 | **The Tap That Kept Listening** | A sub-100ms tap delivered `push_finished` while `start_capture` was still in flight; the `!== "recording"` guard dropped the release and the mic recorded for 77s until the next tap — which then pasted the entire ambient transcript | between two async stages, an event that arrives "too early" is state, not noise: park it and replay it when the stage completes (`pressInFlightRef` / `releasedDuringStartRef`) | design (main.ts) + Layer 2: smoke adds a quick-tap (~30ms hold) and asserts capture stops without a second press |
-| **The Ground-Floor Debut** | The first waveform after process start sat against the screen bottom; later takes landed correctly | a hidden GTK window reports the requested size until WebKit realizes its larger host — place again when the native size becomes real | Layer 0 (`waveform::bottom_center`) + Layer 3 cold-show check |
-| **The One-Frame March** | Repositioning on every GTK `Resized` event fixed the first take but reduced the waveform to ~1 FPS | Tao reports every GTK configure event as both move and resize; position changes must deduplicate the reported size or create a feedback loop | Layer 3 cold-show check; Linux `Platform::init_waveform` size guard |
+| **The Ground-Floor Debut** | The first waveform after process start sat against the screen bottom; later takes landed correctly | a hidden GTK window reports the requested size until WebKit realizes its larger host — place again when the native size becomes real | Layer 0 (`ui::pill::place`) + Layer 3 cold-show check |
+| **The One-Frame March** | Repositioning on every GTK `Resized` event fixed the first take but reduced the waveform to ~1 FPS | Tao reports every GTK configure event as both move and resize; position changes must deduplicate the reported size or create a feedback loop | Layer 3 cold-show check; the pill is placed once per take, before it shows |
 | **The Orc in the Microphone** | A long completion voice could still be playing when the next take opened the mic | output feedback must stop and acknowledge before capture starts, not when the later press sound plays | Layer 3 sound audition; `Sounds::stop` precedes `capture::start` |
 | **The Packet Storm** | Each refused start on a reboot-wedged USB mic abandoned a 20Hz waveform monitor; retries stacked empty bars until the pill raced and its hidden webview flooded | a bounded startup failure must stop every worker it launched, not only return the error | Layer 0 (`capture::complete_start`) + Layer 3 refused-start recovery check |
 

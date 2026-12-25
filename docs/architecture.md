@@ -20,19 +20,20 @@ flowchart TD
         TRAYAREA[System tray]
     end
 
-    subgraph APP["sayit process (Tauri)"]
-        subgraph RUST["Rust host — touches the OS"]
-            HOT[hotkey.rs]
+    subgraph APP["sayit process"]
+        subgraph STAGES["The stages — touch the OS"]
+            HOT["platform/ (trigger)"]
             CAP[capture.rs]
             TRA[transcribe.rs]
-            INJ[inject.rs]
+            INJ["platform/ (paste)"]
             SND[sounds.rs]
-            TRY[tray.rs]
+            TRY["platform/ (tray)"]
             SIDE[sidecar.rs]
         end
-        subgraph WEB["WebView2 — makes decisions"]
-            COORD["main.ts (Effect coordinator)"]
-            WAVE["waveform.ts (overlay window)"]
+        COORD["coordinator.rs — makes decisions"]
+        subgraph UI["ui/ (RUNE) — draws"]
+            WAVE["pill.rs (overlay window)"]
+            WINDOWS["dictionary.rs, setup.rs"]
         end
     end
 
@@ -48,10 +49,10 @@ flowchart TD
     end
 
     KB --> HOTAPI --> HOT
-    HOT -- "push_started / push_finished" --> COORD
-    COORD -- "start_capture / stop_and_transcribe / inject_text" --> RUST
+    HOT -- "Pressed / Released" --> COORD
+    COORD -- "StartCapture / Transcribe / Inject" --> STAGES
     MIC --> WASAPI --> CAP
-    CAP -- "mic_level every 50ms" --> WAVE
+    CAP -- "mic level every 50ms" --> WAVE
     CAP -- "16kHz mono f32" --> TRA
     TRA -- "WAV over localhost HTTP" --> WS
     WS --> GPU
@@ -61,16 +62,17 @@ flowchart TD
     INJ -- "set text + Ctrl+V" --> CLIP --> FOCUS
     PACK --> SND --> SPK
     TRY --> TRAYAREA
-    COORD -- "tray_status" --> TRY
-    COORD -- "pill_state (Rust moves the window, forwards the word)" --> WAVE
-    COORD -- "log_gap" --> GAPLOG
+    COORD -- "Tray" --> TRY
+    COORD -- "Pill (one word: what the take is doing)" --> WAVE
+    COORD -- "LogGap" --> GAPLOG
 ```
 
 Three sentences that summarize the whole design:
 
-1. **Rust touches the OS, TS makes decisions, the sidecar thinks** — every
-   arrow between the webview and Rust is either an event up or a command
-   down; that seam is the whole contract.
+1. **The stages touch the OS, the coordinator makes decisions, the sidecar
+   thinks** — every arrow at the coordinator is either an event in or an
+   effect out; that seam is the whole contract, and coordinator.rs can be
+   tested without a machine attached to it.
 2. The four pipeline stages (hotkey → capture → transcribe → inject) never
    talk to each other — audio and text flow forward through the
    coordinator, and each stage can be replaced without the others noticing.

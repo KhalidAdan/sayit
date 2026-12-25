@@ -1,0 +1,4 @@
+# Carry the C runtime inside the exe, so sayit starts on a Windows machine
+# that never installed the Visual C++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

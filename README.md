@@ -34,22 +34,19 @@ under `${XDG_DATA_HOME:-~/.local/share}/dev.khalid.sayit`. The script does not
 install packages. Released builds bootstrap a signed CUDA companion when
 available and fall back to the pinned official CPU engine.
 
-Host runtime libraries are GTK 3, WebKitGTK 4.1, ALSA/PipeWire, and an active
-StatusNotifierItem tray extension. NVIDIA users need only the normal driver;
+Host runtime libraries are ALSA/PipeWire, fontconfig, libxkbcommon, a Vulkan
+driver, and an active StatusNotifierItem tray extension. NVIDIA users need only the normal driver;
 the CUDA runtime is part of sayit's companion.
 
 ## Development
 
 ```bash
-npm ci
-npm run build
-cd src-tauri
 cargo test
 cargo run
 ```
 
 On immutable Linux hosts, build inside a Fedora/Ubuntu Distrobox containing the
-GTK/WebKitGTK/ALSA development headers. CUDA compilation is isolated in the
+ALSA development headers. CUDA compilation is isolated in the
 NVIDIA build container described by `.github/workflows/engine-linux.yml`; no
 CUDA toolkit is installed on the desktop host.
 

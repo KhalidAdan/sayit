@@ -6,7 +6,7 @@
 # regression ledger).
 #
 # Usage: powershell -File scripts\smoke-input.ps1 [-HoldMs 2500] [-Key F9]
-# Expects: sayit already running (npm run tauri dev) and warm.
+# Expects: sayit already running (cargo run) and warm.
 # -Key must match the tray's Trigger key (settings.json trigger_key).
 # Pass: app log shows  sound: press -> captured Ns -> transcribed "...".
 
