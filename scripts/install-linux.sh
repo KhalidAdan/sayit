@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-binary=${1:-"$repo/src-tauri/target/release/sayit"}
+binary=${1:-"$repo/target/release/sayit"}
 bin_dir=${HOME:?}/.local/bin
 data_root=${XDG_DATA_HOME:-"$HOME/.local/share"}
 data_dir="$data_root/dev.khalid.sayit"
@@ -48,7 +48,7 @@ if [[ -d "$repo/soundpack" && ! -d "$data_dir/soundpack" ]]; then
   cp -a -- "$repo/soundpack" "$data_dir/soundpack"
 fi
 
-cp -- "$repo/src-tauri/icons/128x128.png" "$icon_dir/dev.khalid.sayit.png"
+cp -- "$repo/icons/128x128.png" "$icon_dir/dev.khalid.sayit.png"
 cat >"$app_dir/dev.khalid.sayit.desktop" <<EOF
 [Desktop Entry]
 Type=Application

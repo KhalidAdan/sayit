@@ -1,21 +1,18 @@
 # Building sayit — local dictation for Windows and Linux
 
 > The sections below preserve the original 2026-07-22 scoping notes. The shipped
-> implementation is now a single Tauri/Rust codebase: Windows uses hold-F9 and
+> implementation is now a single Rust codebase, drawn with RUNE: Windows uses hold-F9 and
 > SendInput; Linux uses evdev, uinput, Wayland data-control, and a D-Bus
 > StatusNotifierItem.
 
 ## Current Linux build
 
 The immutable desktop host needs no compiler or CUDA toolkit. Development uses a
-Distrobox with `gcc`, `pkg-config`, GTK 3, WebKitGTK 4.1, ALSA development
-headers, Rust, and Cargo:
+Distrobox with `gcc`, `pkg-config`, ALSA development headers, Rust, and Cargo:
 
 ```bash
-npm ci
-npm run build
 distrobox enter sayit-dev -- bash -lc \
-  'cd /home/aadan/Development/sayit/src-tauri && cargo test && CARGO_BUILD_JOBS=2 cargo build --release --features custom-protocol'
+  'cd /home/aadan/Development/sayit && cargo test && CARGO_BUILD_JOBS=2 cargo build --release'
 SAYIT_NO_LAUNCH=1 scripts/install-linux.sh
 ```
 
@@ -25,10 +22,25 @@ is disabled because this target has one GPU. The installed NVIDIA driver is its
 only GPU dependency. See `.github/workflows/engine-linux.yml` for the
 reproducible build.
 
-The release binary remains dynamically linked to system GTK/WebKitGTK/ALSA,
-which are desktop runtime libraries already present on the target. First-run
+The release binary links to the system ALSA and loads fontconfig, libxkbcommon
+and Vulkan when it starts; all are desktop libraries already present on the
+target. First-run
 assets are downloaded to the per-user data directory with resume, exact size,
 SHA-256, signature verification for the CUDA manifest, and atomic activation.
+
+## RUNE
+
+RUNE has no releases yet, so `Cargo.toml` pins one commit. To move it, change
+the `rev`, run the tests, then try the pill on a real Windows and a real GNOME
+desktop: always on top, never taking focus, bottom centre.
+
+## Windows installers
+
+`tauri.conf.json` describes the installers and nothing else. The release
+workflow builds sayit with plain `cargo build`, then runs Tauri's CLI to
+package it, because that CLI built every earlier sayit installer: same upgrade
+codes, same install folder, same signature, so an installed copy updates in
+place.
 
 ## Original scope
 

@@ -59,10 +59,11 @@ can be ripped out and replaced without the others noticing — swap the model, k
 plumbing; redraw the UI, keep the pipeline. The day two stages need to know each
 other's internals is the day the design has failed and gets rethought.
 
-The house is Tauri: the pipeline lives on the Rust side, where the OS is; TypeScript
-(with Effect, from v2 on) owns orchestration and everything the user sees. The model
-runs as a sidecar — a bundled whisper.cpp process we talk to, never link against. The
-model stays a black box behind a boundary you can point at.
+The house is one Rust program: the pipeline lives beside the OS, a single coordinator
+owns orchestration, and RUNE draws everything the user sees. (Through v0.7 the house
+was Tauri, with the coordinator in TypeScript.) The model runs as a sidecar — a bundled
+whisper.cpp process we talk to, never link against. The model stays a black box behind
+a boundary you can point at.
 
 ## The Road
 

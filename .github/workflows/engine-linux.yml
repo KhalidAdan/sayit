@@ -26,7 +26,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
       - name: Build whisper-server for Ampere
         run: |
           git clone --depth 1 --branch v1.9.1 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
@@ -71,7 +70,7 @@ jobs:
             archiveRoot:'whisper-cuda'
           }, null, 2) + '\n');
           NODE
-          npx tauri signer sign engine-linux-x86_64.json
+          npx --yes @tauri-apps/cli@2.11.4 signer sign engine-linux-x86_64.json
       - name: Publish companion release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,81 @@
+[package]
+name = "sayit"
+version = "0.7.0"
+license = "MIT"
+description = "The key that listens. Local dictation for Windows and Linux."
+authors = ["Khalid"]
+edition = "2021"
+
+[dependencies]
+# RUNE has no releases yet, so it is pinned to one commit. Moving the pin is
+# a change like any other: read the diff, run the checks, try the pill.
+# The features are the ones sayit uses; the default set also carries media
+# playback, spellcheck and devtools.
+rune = { git = "https://github.com/anomalyco/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084", default-features = false, features = [
+    "accessibility",
+    "cpu-boot",
+    "dbus",
+    "desktop-shell",
+    "icons",
+    "layer-effects",
+    "partial-damage",
+    "png",
+    "retained-paint",
+    "text-edit",
+    "text-full",
+    "uber-shaders",
+    "wayland-csd-title",
+    "x11",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+cpal = "0.16"
+hound = "3.5"
+arboard = { version = "3", features = ["wayland-data-control"] }
+reqwest = { version = "0.12", default-features = false, features = ["multipart", "json", "stream", "rustls-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+rodio = "0.20"
+auto-launch = "0.5"
+dirs = "6"
+# The updater (update.rs): compare versions, check the release signature.
+semver = "1"
+base64 = "0.22"
+minisign-verify = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    # The paste (platform/windows/paste.rs): the clipboard's sequence
+    # number, SendInput + key state + layouts, and the foreground window.
+    "Win32_System_DataExchange",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    # Starting a downloaded installer (platform/windows/update.rs).
+    "Win32_UI_Shell",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.13"
+ksni = { version = "0.3", features = ["blocking"] }
+zbus = "5"
+libc = "0.2"
+# The asset pipeline (platform/linux/assets.rs) is this table's only consumer:
+# Windows ships companions next to the exe and downloads nothing.
+sha2 = "0.10"
+futures-util = "0.3"
+flate2 = "1"
+tar = "0.4"
+
+[build-dependencies]
+winresource = "0.1"
+
+# RUNE's own release settings. Most of the exe is RUNE, and most of RUNE is
+# code sayit never calls: this is what leaves it out.
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
