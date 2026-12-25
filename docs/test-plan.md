@@ -127,6 +127,7 @@ Team in:* — because memorable bugs teach lessons that stick.
 | **The One-Frame March** | Repositioning on every GTK `Resized` event fixed the first take but reduced the waveform to ~1 FPS | Tao reports every GTK configure event as both move and resize; position changes must deduplicate the reported size or create a feedback loop | Layer 3 cold-show check; the pill is placed once per take, before it shows |
 | **The Orc in the Microphone** | A long completion voice could still be playing when the next take opened the mic | output feedback must stop and acknowledge before capture starts, not when the later press sound plays | Layer 3 sound audition; `Sounds::stop` precedes `capture::start` |
 | **The Packet Storm** | Each refused start on a reboot-wedged USB mic abandoned a 20Hz waveform monitor; retries stacked empty bars until the pill raced and its hidden webview flooded | a bounded startup failure must stop every worker it launched, not only return the error | Layer 0 (`capture::complete_start`) + Layer 3 refused-start recovery check |
+| **The Unanswered Prompt** | An update at launch started the msi and quit; Windows' permission prompt sat unseen for half an hour, nothing installed, and sayit stayed closed | anything that closes sayit and then needs an answer starts from a click, never on its own | design (`platform/windows/update.rs`: the tray offers, a click installs) + Layer 3: pick an update from the tray |
 
 ## What is deliberately not tested
 

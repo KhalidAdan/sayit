@@ -136,7 +136,7 @@ impl Platform for WindowsBackend {
     }
 
     fn start_update_check(&self, app: &App) {
-        crate::spawn(update::check_and_install(app.clone()));
+        crate::spawn(update::check(app.clone()));
     }
 
     fn build_tray(&self, app: &App, saved: &Settings) -> Result<(), String> {

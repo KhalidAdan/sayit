@@ -5,6 +5,9 @@
 # package). It built every earlier sayit installer, so an installed copy
 # recognises the new one as its own next version, and it signs with the key
 # those copies already trust.
+#
+# Run by hand, it builds and signs the same files but publishes nothing: they
+# wait in the run's artifacts, for trying a build before anyone updates to it.
 name: Release
 
 on:
@@ -66,6 +69,7 @@ jobs:
           path: installers/*
 
   publish:
+    if: github.ref_type == 'tag'
     needs: [linux, windows]
     runs-on: ubuntu-latest
     env:

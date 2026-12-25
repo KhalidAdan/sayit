@@ -79,7 +79,8 @@ jobs:
             gh release upload "$ENGINE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
               "$ENGINE_ARCHIVE" engine-linux-x86_64.json engine-linux-x86_64.json.sig
           else
-            gh release create "$ENGINE_TAG" --repo "$GITHUB_REPOSITORY" \
+            # Never "latest": that name is where sayit looks for its own updates.
+            gh release create "$ENGINE_TAG" --repo "$GITHUB_REPOSITORY" --latest=false \
               --title "sayit Linux CUDA engine · whisper.cpp v1.9.1" \
               --notes "Pinned local inference companion for Linux x86_64 / CUDA 12.4 / SM 8.6." \
               "$ENGINE_ARCHIVE" engine-linux-x86_64.json engine-linux-x86_64.json.sig

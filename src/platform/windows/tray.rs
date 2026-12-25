@@ -7,9 +7,10 @@
 //! machine): it decides, this renders. The menu is drawn whole from the
 //! truth after every change, so no item can drift from what it stands for.
 
-use super::trigger;
+use super::{trigger, update};
 use crate::coordinator::Event;
 use crate::platform::Platform;
+use crate::update::Update;
 use crate::{autostart, settings, ui, App};
 use rune::{TrayEvent, TrayIcon, TrayItem, TraySpec};
 
@@ -30,6 +31,8 @@ pub(super) struct Tray {
     trigger_key: String,
     keep_awake: bool,
     autostart: bool,
+    /// Downloaded, verified, and waiting to be picked.
+    update: Option<Update>,
 }
 
 pub(super) fn build(app: &App, saved: &settings::Settings) -> Result<Tray, String> {
@@ -54,6 +57,7 @@ pub(super) fn build(app: &App, saved: &settings::Settings) -> Result<Tray, Strin
         trigger_key: trigger::saved_key(saved),
         keep_awake: saved.keep_awake,
         autostart: autostart::is_enabled(),
+        update: None,
     };
     tray.draw();
     Ok(tray)
@@ -84,12 +88,18 @@ impl Tray {
         let keys = trigger::KEYS
             .map(|key| TrayItem::check(format!("key:{key}"), key, key == self.trigger_key));
         let voice_available = app.sounds.accept_available();
-        self.native.set_menu(vec![
-            TrayItem::Action {
-                id: "status".into(),
-                label: self.status.clone(),
-                enabled: false,
-            },
+        let mut menu = vec![TrayItem::Action {
+            id: "status".into(),
+            label: self.status.clone(),
+            enabled: false,
+        }];
+        menu.extend(self.update.as_ref().map(|update| {
+            TrayItem::action(
+                "update",
+                format!("Update to v{} — restarts sayit", update.version),
+            )
+        }));
+        menu.extend([
             TrayItem::Separator,
             TrayItem::submenu("Microphone", microphones),
             TrayItem::submenu("Trigger key", keys),
@@ -114,6 +124,7 @@ impl Tray {
             TrayItem::action("about", "made by the Dream Team — GitHub ↗"),
             TrayItem::action("quit", "Quit sayit"),
         ]);
+        self.native.set_menu(menu);
     }
 }
 
@@ -135,6 +146,7 @@ fn chosen(app: &App, id: &str) {
                 .arg(ABOUT_URL)
                 .spawn();
         }
+        "update" => install_update(app),
         "dictionary" => ui::dictionary::open(app),
         "completionvoice" => {
             crate::sounds::set_completion_voice(app, !app.sounds.completion_voice());
@@ -154,6 +166,29 @@ fn chosen(app: &App, id: &str) {
             } else if let Some(key) = id.strip_prefix("key:") {
                 pick_trigger_key(app, key);
             }
+        }
+    }
+}
+
+/// A newer sayit is ready. It waits in the menu until someone picks it.
+pub(super) fn offer(app: &App, update: Update) {
+    change(app, |tray| tray.update = Some(update));
+}
+
+fn install_update(app: &App) {
+    let started = match app.platform.tray.lock().unwrap().as_ref() {
+        Some(Tray {
+            update: Some(update),
+            ..
+        }) => update::install(update),
+        _ => return,
+    };
+    match started {
+        Ok(()) => app.quit(),
+        Err(e) => {
+            eprintln!("[update] install failed: {e}");
+            app.platform
+                .set_tray_status("the update didn't start — pick it again");
         }
     }
 }

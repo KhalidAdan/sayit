@@ -1,7 +1,13 @@
 //! Windows self-update: run the release's own installer over this install.
 //! It swaps the files and starts the new sayit; no rollback machinery
 //! needed on our side.
+//!
+//! sayit has to close for that, and the msi then waits at a Windows
+//! permission prompt. So the installer only ever starts from the tray: you
+//! just clicked, so you are there to answer. Started at launch, it once left
+//! sayit closed behind a prompt nobody saw.
 
+use super::tray;
 use crate::update::Update;
 use crate::App;
 use std::fs;
@@ -9,14 +15,10 @@ use std::path::Path;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW;
 
-pub(super) async fn check_and_install(app: App) {
-    let Some(update) = crate::update::fetch(targets()).await else {
-        return;
-    };
-    match install(&update) {
-        // The installer can only replace this exe once it has stopped.
-        Ok(()) => app.quit(),
-        Err(e) => eprintln!("[update] install failed: {e}"),
+pub(super) async fn check(app: App) {
+    if let Some(update) = crate::update::fetch(targets()).await {
+        println!("[update] v{} ready in the tray", update.version);
+        tray::offer(&app, update);
     }
 }
 
@@ -33,7 +35,8 @@ fn targets() -> &'static [&'static str] {
     }
 }
 
-fn install(update: &Update) -> Result<(), String> {
+/// Start the installer. It can only replace this exe once sayit has quit.
+pub(super) fn install(update: &Update) -> Result<(), String> {
     let dir = std::env::temp_dir().join(format!(
         "sayit-{}-updater-{}",
         update.version,
